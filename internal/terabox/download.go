@@ -67,15 +67,50 @@ func (c *Client) getHomeInfo() (*homeInfo, error) {
 	}
 
 	var info homeInfo
-	json.Unmarshal(body, &info)
+	if err := json.Unmarshal(body, &info); err != nil {
+		return nil, fmt.Errorf("failed to parse home info: %w", err)
+	}
+	if info.Errno != 0 {
+		return nil, fmt.Errorf("failed to get home info (errno: %d)", info.Errno)
+	}
 
 	return &info, nil
 }
 
+// GetDownloadLink resolves remotePath to its fs_id and returns a fresh download link.
 func (c *Client) GetDownloadLink(remotePath string) (*DownloadLink, error) {
+	fileId, err := c.lookupFileId(remotePath)
+	if err != nil {
+		return nil, err
+	}
+	return c.getDownloadLinkById(fileId)
+}
+
+// lookupFileId finds the fs_id of a remote file by listing its parent directory.
+func (c *Client) lookupFileId(remotePath string) (uint64, error) {
 	remotePath = util.GetAbsPath(c.cwd, remotePath)
 	if remotePath == "/" {
-		return nil, fmt.Errorf("cannot download root directory")
+		return 0, fmt.Errorf("cannot download root directory")
+	}
+
+	files, err := c.List(ListOptions{RemoteDir: path.Dir(remotePath)})
+	if err != nil {
+		return 0, err
+	}
+	for _, file := range files {
+		if file.Name == path.Base(remotePath) {
+			if file.IsDir != 0 {
+				return 0, fmt.Errorf("%s: is a directory", remotePath)
+			}
+			return file.FileId, nil
+		}
+	}
+	return 0, fmt.Errorf("%s: no such file", remotePath)
+}
+
+func (c *Client) getDownloadLinkById(fileId uint64) (*DownloadLink, error) {
+	if fileId == 0 {
+		return nil, fmt.Errorf("invalid file id")
 	}
 
 	info, err := c.getHomeInfo()
@@ -83,33 +118,15 @@ func (c *Client) GetDownloadLink(remotePath string) (*DownloadLink, error) {
 		return nil, err
 	}
 
-	sign1 := info.Data.Sign1
-	sign3 := info.Data.Sign3
-
 	// calculate RC4 (plaintext: sign1, key: sign3)
-	cipher, _ := rc4.NewCipher([]byte(sign3))
-	sign1Bytes := []byte(sign1)
+	cipher, err := rc4.NewCipher([]byte(info.Data.Sign3))
+	if err != nil {
+		return nil, fmt.Errorf("failed to compute download sign: %w", err)
+	}
+	sign1Bytes := []byte(info.Data.Sign1)
 	ct := make([]byte, len(sign1Bytes))
 	cipher.XORKeyStream(ct, sign1Bytes)
-
 	sign := base64.StdEncoding.EncodeToString(ct)
-
-	files, err := c.List(ListOptions{RemoteDir: path.Dir(remotePath)})
-	if err != nil {
-		return nil, err
-	}
-
-	if len(files) == 0 {
-		return nil, fmt.Errorf("no files found")
-	}
-
-	var fileId uint64
-	for _, file := range files {
-		if path.Base(file.Name) == path.Base(remotePath) {
-			fileId = file.FileId
-			break
-		}
-	}
 
 	body, err := util.GetResponse(c.client.R().
 		SetQueryParams(map[string]string{
@@ -124,25 +141,25 @@ func (c *Client) GetDownloadLink(remotePath string) (*DownloadLink, error) {
 			"timestamp":  fmt.Sprintf("%d", info.Data.Timestamp),
 		}).
 		Get("/api/download"))
+	if err != nil {
+		return nil, fmt.Errorf("failed to get download link: %w", err)
+	}
 
 	var dInfo downloadInfo
-	json.Unmarshal(body, &dInfo)
-
+	if err := json.Unmarshal(body, &dInfo); err != nil {
+		return nil, fmt.Errorf("failed to parse download link response: %w", err)
+	}
 	if dInfo.Errno != 0 {
 		return nil, fmt.Errorf("failed to get download link (errno: %d)", dInfo.Errno)
 	}
-
 	if len(dInfo.Dlink) == 0 {
 		return nil, fmt.Errorf("no download link found in response")
 	}
 
-	fileSize := dInfo.FileInfo.Size
-	fileName := dInfo.FileInfo.Filename
-
 	return &DownloadLink{
 		Dlink:    dInfo.Dlink[0].Dlink,
-		FileSize: fileSize,
-		FileName: fileName,
+		FileSize: dInfo.FileInfo.Size,
+		FileName: path.Base(dInfo.FileInfo.Filename),
 	}, nil
 }
 
@@ -187,6 +204,8 @@ func (pw *progressWriter) Write(p []byte) (n int, err error) {
 type DownloadFile struct {
 	RemotePath string
 	LocalDir   string
+	FileId     uint64 // optional: avoids an extra listing to resolve the fs_id
+	Size       int64  // optional: remote size as listed, used to skip finished files
 }
 
 func (c *Client) Download(ctx context.Context, downloadFiles []DownloadFile, receiver <-chan DownloadFile, opts *DownloadOptions) error {
@@ -230,9 +249,15 @@ func (c *Client) Download(ctx context.Context, downloadFiles []DownloadFile, rec
 		remotePath := downloadFile.RemotePath
 		outputDir := downloadFile.LocalDir
 
-		dLink, err := c.GetDownloadLink(remotePath)
+		var dLink *DownloadLink
+		var err error
+		if downloadFile.FileId != 0 {
+			dLink, err = c.getDownloadLinkById(downloadFile.FileId)
+		} else {
+			dLink, err = c.GetDownloadLink(remotePath)
+		}
 		if err != nil {
-			return err
+			return fmt.Errorf("%s: %w", remotePath, err)
 		}
 
 		dirInfo, err := os.Stat(outputDir)

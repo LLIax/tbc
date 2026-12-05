@@ -3,6 +3,7 @@ package commands
 import (
 	"context"
 	"fmt"
+	"tbc/internal/runner"
 	"tbc/internal/terabox"
 	"tbc/internal/util"
 
@@ -13,8 +14,8 @@ const getCmdName = "get"
 
 var getCmd = &cli.Command{
 	Name:      getCmdName,
-	Usage:     "Download file from TeraBox",
-	UsageText: fmt.Sprintf("%s %s FILE", CliName, getCmdName),
+	Usage:     "Download files or directories (recursively) from TeraBox",
+	UsageText: fmt.Sprintf("%s %s [options] FILE|DIR [FILE|DIR...]", CliName, getCmdName),
 	Action:    getAction,
 	Flags: []cli.Flag{
 		&cli.StringFlag{
@@ -67,13 +68,5 @@ func getAction(ctx context.Context, cmd *cli.Command) error {
 		DownloadChunkSize: chunkSize,
 		MaxConcurrency:    cmd.Int("split"),
 	}
-	remotePath := cmd.Args().First()
-
-	err = client.Download(ctx, []terabox.DownloadFile{
-		{
-			RemotePath: remotePath,
-			LocalDir:   cmd.String("destination"),
-		},
-	}, nil, &opts)
-	return err
+	return runner.Download(ctx, client, cmd.Args().Slice(), cmd.String("destination"), &opts)
 }
