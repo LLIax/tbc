@@ -6,6 +6,7 @@ import (
 	"tbc/internal/runner"
 	"tbc/internal/terabox"
 	"tbc/internal/util"
+	"time"
 
 	"github.com/urfave/cli/v3"
 )
@@ -47,6 +48,26 @@ var getCmd = &cli.Command{
 				return err
 			},
 		},
+		&cli.IntFlag{
+			Name:  "retries",
+			Usage: "Retry a failing chunk up to N times in a row before giving up on the file",
+			Value: 10,
+			Validator: func(arg int64) error {
+				if arg < 0 {
+					return fmt.Errorf("--retries must not be negative")
+				}
+				return nil
+			},
+		},
+		&cli.DurationFlag{
+			Name:  "stall-timeout",
+			Usage: "Reconnect when no data arrives for this long",
+			Value: 60 * time.Second,
+		},
+		&cli.BoolFlag{
+			Name:  "no-resume",
+			Usage: "Ignore partial downloads and existing files; download everything again",
+		},
 	},
 	UseShortOptionHandling: true,
 }
@@ -67,6 +88,9 @@ func getAction(ctx context.Context, cmd *cli.Command) error {
 	opts := terabox.DownloadOptions{
 		DownloadChunkSize: chunkSize,
 		MaxConcurrency:    cmd.Int("split"),
+		Retries:           int(cmd.Int("retries")),
+		StallTimeout:      cmd.Duration("stall-timeout"),
+		NoResume:          cmd.Bool("no-resume"),
 	}
 	return runner.Download(ctx, client, cmd.Args().Slice(), cmd.String("destination"), &opts)
 }
