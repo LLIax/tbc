@@ -12,6 +12,7 @@ It supports `ls`-like file listing, memory-efficient split upload/download, and 
 - **Memory Efficient**: Implements streaming processing to minimize memory usage even during large file uploads/downloads.
 - **Interactive Mode**: Enter REPL mode by running without arguments to execute commands continuously.
 - **Progress Bar**: Visual progress bar for transfers.
+- **Resumable Downloads**: Interrupted downloads continue where they stopped; failed connections are retried automatically.
 
 ## 📦 Installation
 
@@ -64,7 +65,7 @@ COMMANDS:
    find     Search for files in a remote directory
    info     Show user information
    put      Upload files to TeraBox
-   get      Download file from TeraBox
+   get      Download files or directories (recursively) from TeraBox
    df       Display disk usage of TeraBox storage
    help, h  Shows a list of commands or help for one command
 
@@ -90,7 +91,20 @@ tbc ls -lh              # Human-readable sizes
 ```bash
 tbc get remote_file.mp4
 tbc get -d ./downloads remote_file.mp4
+tbc get -d ./downloads /photos /videos/*.mp4   # directories are downloaded recursively
 ```
+
+Each file is downloaded over several connections (`-n`, default 5) in chunks
+(`-s`, default 50M). A chunk whose connection fails is retried from where it
+stopped (`--retries`, default 10 failures in a row), and a connection that
+stops delivering data is reopened after `--stall-timeout` (default 60s).
+
+While downloading, data goes to `NAME.tbc-part` and progress to
+`NAME.tbc-state`. If the download is interrupted (network loss, Ctrl+C, a
+crash), run the same command again: it continues from the saved progress,
+skips files that are already complete, and renames each file to `NAME` only
+when it is finished. Use `--no-resume` to ignore partial and existing files and
+download everything again.
 
 #### Upload (`put`)
 ```bash

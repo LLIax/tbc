@@ -42,7 +42,7 @@ func RunInteractive() error {
 		// Execute the command
 		// We need to handle panics or exits if urfave/cli tries to exit
 		// But urfave/cli v3 usually returns error instead of exiting unless configured otherwise
-		err := app.Run(context.Background(), cmdArgs)
+		err := runWithSignals(cmdArgs)
 		if err != nil {
 			fmt.Printf("Error: %v\n", err)
 		}

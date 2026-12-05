@@ -64,7 +64,7 @@ COMMANDS:
    find     Search for files in a remote directory
    info     Show user information
    put      Upload files to TeraBox
-   get      Download file from TeraBox
+   get      Download files or directories (recursively) from TeraBox
    df       Display disk usage of TeraBox storage
    help, h  Shows a list of commands or help for one command
 
@@ -90,7 +90,13 @@ tbc ls -lh              # 人間が読みやすいサイズ表記
 ```bash
 tbc get remote_file.mp4
 tbc get -d ./downloads remote_file.mp4
+tbc get -d ./downloads /photos /videos/*.mp4   # ディレクトリは再帰的にダウンロード
 ```
+
+中断されたダウンロードは、同じコマンドを再実行すると続きから再開されます
+（進捗は `NAME.tbc-part` / `NAME.tbc-state` に保存）。失敗した接続は自動的に
+再試行されます（`--retries`, `--stall-timeout`）。最初からやり直す場合は
+`--no-resume` を指定してください。
 
 #### アップロード (`put`)
 ```bash

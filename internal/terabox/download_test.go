@@ -385,3 +385,41 @@ func TestPlanChunks(t *testing.T) {
 		}
 	}
 }
+
+func TestDownloadCancelSavesProgress(t *testing.T) {
+	f := newFakeTeraBox(t, 1<<20)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// Send part of each range, then hang; cancel once data has arrived (like Ctrl+C).
+	var once sync.Once
+	f.setHook(func(w http.ResponseWriter, r *http.Request, gen int, start, end int64) bool {
+		w.Header().Set("Content-Length", strconv.FormatInt(end-start+1, 10))
+		w.WriteHeader(http.StatusPartialContent)
+		n, _ := w.Write(f.data[start : start+16*1024])
+		f.bytesServed.Add(int64(n))
+		w.(http.Flusher).Flush()
+		once.Do(func() { time.AfterFunc(100*time.Millisecond, cancel) })
+		<-r.Context().Done()
+		return true
+	})
+
+	dir := t.TempDir()
+	err := f.client().Download(ctx, []DownloadFile{{
+		RemotePath: "/data.bin", LocalDir: dir, FileId: 42, Size: int64(len(f.data)),
+	}}, nil, testOpts())
+	if err == nil || !strings.Contains(err.Error(), "interrupted") {
+		t.Fatalf("expected interrupted error, got %v", err)
+	}
+
+	state := loadDownloadState(filepath.Join(dir, "data.bin"+stateSuffix), 42, int64(len(f.data)))
+	if state == nil || state.doneBytes() == 0 {
+		t.Fatalf("progress was not saved on cancel: %+v", state)
+	}
+
+	f.setHook(nil)
+	if err := f.download(t, dir, testOpts()); err != nil {
+		t.Fatal(err)
+	}
+	assertDownloaded(t, dir, f.data)
+}
