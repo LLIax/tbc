@@ -23,7 +23,7 @@ Releases ページから最新のバイナリをダウンロードしてくだ�
 Go 1.24以上が必要です。
 
 ```bash
-git clone https://github.com/yourusername/tbc.git
+git clone https://github.com/LLIax/tbc.git
 cd tbc
 go build -o tbc.exe ./cmd/tbc
 ```
@@ -77,13 +77,13 @@ GLOBAL OPTIONS:
 ### 💡 コマンド例
 
 #### ファイル一覧 (`ls`)
-標準的な `ls` コマンドと同様に、`-l`（詳細表示）、`-h`（人間が読みやすいサイズ）、`-r`（逆順）、`-t`（時間順）、`-S`（サイズ順）などのフラグをサポートしています。
+標準的な `ls` コマンドと同様に、`-l`（詳細表示）、`-H`（人間が読みやすいサイズ）、`-r`（逆順）、`-t`（時間順）、`-S`（サイズ順）などのフラグをサポートしています。
 
 ```bash
 tbc ls                  # カレントディレクトリを表示
 tbc ls /path/to/dir     # 指定ディレクトリを表示
 tbc ls -l               # 詳細表示（サイズ、日付など）
-tbc ls -lh              # 人間が読みやすいサイズ表記
+tbc ls -lH              # 人間が読みやすいサイズ表記
 ```
 
 #### ダウンロード (`get`)
@@ -100,7 +100,7 @@ tbc get -d ./downloads /photos /videos/*.mp4   # ディレクトリは再帰的�
 
 #### アップロード (`put`)
 ```bash
-tbc put local_file.txt /remote/dir
+tbc put -d /remote/dir local_file.txt
 ```
 
 #### インタラクティブモード
